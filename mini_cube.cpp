@@ -4,6 +4,7 @@
 #include <cassert>
 #include <bitset>
 #include <iostream>
+#include <sys/types.h>
 
 #include "hwy/targets.h"
 #undef HWY_STATIC_TARGET
@@ -437,6 +438,7 @@ uint32_t MiniCube::getIdxNorm() const {
 	return idx;
 }
 
+// only yields about a 25% speedup on my hardware
 uint32_t MiniCube::getIdxAvx() const {
 
 	namespace hn = hwy::HWY_NAMESPACE;
@@ -521,10 +523,10 @@ uint32_t MiniCube::getIdxAvx() const {
 	auto infoIds = hn::PromoteTo(hn::Rebind<uint32_t, TagTypeCI>(), ids);
 
 	alignas(16) uint16_t infoIdsArr[8];
-	hn::StoreU(ids, TagTypeCI(), infoIdsArr);
+	hn::Store(ids, TagTypeCI(), infoIdsArr);
 
 	alignas(16) uint16_t infoOrientsArr[8];
-	hn::StoreU(orients, TagTypeCI(), infoOrientsArr);
+	hn::Store(orients, TagTypeCI(), infoOrientsArr);
 
 	for (int i = 6; i > 0; i--) {
        	offsetIndicesArr[i] = static_cast<uint32_t>(indices[infoIdsArr[i]]);
@@ -568,6 +570,114 @@ uint32_t MiniCube::getIdxAvx() const {
 
 	return idx;
 }
+
+// process 8 minicubes simultaneously
+std::array<uint32_t, 8> getIdxBatchAvx(std::array<MiniCube, 8> cubes) {
+
+    alignas(32) int32_t const factorial[8] {
+		1, 1, 2, 6, 24, 120, 720, 5040
+	};
+
+	alignas(32) int32_t const powerOf3[8] {
+		1, 3, 9, 27, 81, 243, 729, 0
+	};
+
+	alignas(32) int32_t const powerOf3Minus1[8] {
+		0, 1, 3, 9, 27, 81, 243, 0
+	};
+
+	//Index of all cubibes that HAVEN'T been visited
+	//First order of business is fixing this shit
+
+	constexpr int PADDING = 6;
+	alignas(uint64_t) int8_t indices_init[8] = {
+		0+PADDING, 1+PADDING, 2+PADDING, 0+PADDING,
+		3+PADDING, 4+PADDING, 5+PADDING, 6+PADDING,
+	};
+
+	alignas(uint64_t) int8_t  indices[64];
+
+	namespace hn = hwy::HWY_NAMESPACE;
+
+	// must be signed for gather instruction
+	using i32_8 = hn::CappedTag<int32_t, 8>;
+	using i32_4 = hn::CappedTag<int32_t, 4>;
+	using i8_64 = hn::CappedTag<int8_t, 64>;
+	using i8_32 = hn::CappedTag<int8_t, 64>;
+	using i8_8 = hn::CappedTag<int8_t, 8>;
+	using i64_8 = hn::CappedTag<int64_t, 8>;
+	using i64_4 = hn::CappedTag<int64_t, 4>;
+
+	// return value
+	auto cubeIndices = hn::Zero(i32_8());
+
+	int64_t packedIndices = *reinterpret_cast<int64_t*>(indices_init);
+
+
+	for (int i = 6; i > 0; i--) {
+	    auto cubieInfos = getCubieInfoAvx(cubes, i);
+		std::array<int8_t, 8> idsArr = cubieInfos.first;
+		std::array<int8_t, 8> orientsArr = cubieInfos.second;
+
+		// part a
+		auto ids_i8 = hn::Load(i8_8(), idsArr.data());
+		auto ids_i32 = hn::PromoteTo(hn::Rebind<int32_t, i8_8>(), ids_i8);
+
+		// GatherIndex indices must be at least 3 bits
+		alignas(32) int32_t indices32[64];
+		for (int j = 0; j < 4; j++) {
+		    indices32[j] = indices[j];
+		}
+
+		auto orderedIndices = hn::GatherIndex(i32_8(), indices32, ids_i32);
+
+		auto paddingVec = hn::Set(i32_8(), PADDING);
+		auto a = hn::Sub(orderedIndices, paddingVec);
+		auto pows3 =        hn::Load(i32_8(), powerOf3);
+		a = hn::Mul(a, pows3);
+
+		// part b
+		auto pows3Minus1 = hn::Load(i32_8(), powerOf3Minus1);
+		auto orients_i8 = hn::Load(i8_8(), orientsArr.data());
+		auto orients = hn::PromoteTo(hn::Rebind<int32_t, i8_8>(), orients_i8);
+		auto b = hn::Mul(pows3Minus1, orients);
+
+		// part c
+		auto c = a + b;
+		auto factorials = hn::Load(i32_8(), factorial);
+		c = hn::Mul(c, factorials);
+		cubeIndices = hn::Add(cubeIndices, c);
+
+		// update cubie indices
+		auto indicesVec_i64 = hn::BitCast(i64_8(), indicesVec_i8);
+
+		auto indices64_low = hn::LowerHalf(i64_4(), indicesVec_i64);
+		auto ids64_low = hn::PromoteLowerTo(i64_4(), ids_i32);
+		auto subtractConst = hn::Set(i64_4(), (int64_t) 0x0101010101010101ULL);
+		subtractConst = subtractConst << ids64_low;
+		indices64_low = indices64_low - subtractConst;
+
+		auto indices64_high = hn::UpperHalf(indicesVec_i64);
+		auto ids64_high = hn::PromoteUpperTo(i64_4(), ids_i32);
+		subtractConst = hn::Set(i64_4(), (int64_t) 0x0101010101010101ULL);
+		subtractConst = subtractConst << ids64_high;
+		indices64_high = indices64_high - subtractConst;
+
+		// auto indices8_low = hn::DemoteTo(i8_32(), indices64_low);
+	}
+}
+
+std::pair<std::array<int8_t, 8>, std::array<int8_t, 8>> getCubieInfoAvx(std::array<MiniCube, 8> cubes, int i) {
+    // implement in parallel later
+    std::array<int8_t, 8> ids;
+    std::array<int8_t, 8> orients;
+
+    for (int j = 0; j < 8; j++) {
+        auto info = cubes[i].getCubieInfo(i&0b001, (i&0b010)>>1, (i&0b100)>>2);
+        ids[j] = info.id;
+        orients[j] = info.orientation;
+    }
+};
 
 
 

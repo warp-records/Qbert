@@ -101,6 +101,14 @@ int main() {
     qb = qb.rotXaxis(CrossSection::Middle, Direction::Right);
     qb = qb.rotVert(Column::Right, Direction::_180);
     qb = qb.rotHoriz(Row::Bottom, Direction::Left);
+
+    MiniCube mc(qb);
+    for (size_t i = 0; i < 150000000; i++) {
+        mc.getIdx();
+    }
+
+
+    return 0;
     // qb = qb.rotXaxis(CrossSection::Front, Direction::_180);
     // qb = qb.rotVert(Column::Left, Direction::_180);
     // qb = qb.rotXaxis(CrossSection::Front, Direction::Right);
@@ -118,7 +126,7 @@ int main() {
     //actually insane that this generates in half a second on my mac
     if (!pdbCheck.good()) {
         std::cout << "No corner cubies PDB, generating..." << std::endl;
-        serializePdb(PDB(MiniCube(), 3674160).data, "pdb/8_corner_cubies.pdb");
+        serializePdb(PDB(MiniCube(), 3674160).data, "pdb/corner_cubies.pdb");
     }
     pdbCheck.close();
     pdbCheck.open("../pdb/edge_cubies_6.pdb");

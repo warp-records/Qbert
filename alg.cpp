@@ -24,7 +24,7 @@ std::pair<std::vector<Cube>, uint64_t> idaStar(Cube start) {
 	// PDB<EdgeCubies<12>> edgeCubie12DB(deserializePdb("../pdb/edge_cubies_no_orient.pdb"));
 	//PDB<EdgeCubies> secondEdgeCubieDB(deserializePdb("pdb/edge_cubies_second.pdb"));
 	// PDB<EdgeCubies<7>> firstEdgeCubieDB(deserializePdb("../pdb/7_edge_cubies_first.pdb"));
-	PDB<EdgeCubies<6>> edgeCubie6DB(deserializePdb("../pdb/edge_cubies_6.pdb"));
+	// PDB<EdgeCubies<6>> edgeCubie6DB(deserializePdb("../pdb/edge_cubies_6.pdb"));
 	PDB<MiniCube> cornerCubieDB(deserializePdb("../pdb/corner_cubies.pdb"));
 
 	std::cout << "Solving cube:" << std::endl;

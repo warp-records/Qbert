@@ -88,6 +88,8 @@ private:
 
 };
 
+std::pair<std::array<int8_t, 8>, std::array<int8_t, 8>> getCubieInfoAvx(std::array<MiniCube, 8> cubes, int i);
+
 std::ostream& operator<<(std::ostream& os, const MiniCube& cube);
 
 //For debbuging
